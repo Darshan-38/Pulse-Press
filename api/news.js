@@ -10,16 +10,41 @@ const ALLOWED_CATEGORIES = new Set([
     "politics"
 ]);
 
+const ENV_KEY_NAMES = [
+    "GNEWS_API_KEY",
+    "API_KEY",
+    "GNEWS_KEY",
+    "NEWS_API_KEY",
+    "VITE_GNEWS_API_KEY",
+    "NEXT_PUBLIC_GNEWS_API_KEY"
+];
+
+function resolveApiKey() {
+    for (const name of ENV_KEY_NAMES) {
+        const val = process.env[name];
+        if (typeof val === "string" && val.trim()) {
+            return val.trim().replace(/^["']|["']$/g, "");
+        }
+    }
+    return "";
+}
+
 module.exports = async function handler(req, res) {
     if (req.method !== "GET") {
         res.setHeader("Allow", "GET");
         return res.status(405).json({ error: "Method not allowed. Use GET." });
     }
 
-    const apiKey = (process.env.GNEWS_API_KEY || process.env.API_KEY || "").trim();
+    const apiKey = resolveApiKey();
     if (!apiKey) {
+        const vercelEnv = process.env.VERCEL_ENV || "unknown";
+        const candidateNames = Object.keys(process.env).filter(key =>
+            /api|key|news|gnews/i.test(key) && !key.startsWith("VERCEL_")
+        );
         return res.status(500).json({
-            error: "Missing GNEWS_API_KEY environment variable in Vercel project settings."
+            error: `Missing GNEWS_API_KEY environment variable in Vercel (${vercelEnv} environment).`,
+            vercelEnv,
+            detectedKeyNames: candidateNames
         });
     }
 
