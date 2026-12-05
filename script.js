@@ -2,6 +2,7 @@
 // PULSE & PRESS - NEWS API CONFIGURATION
 // ========================================
 
+const API_PROXY_URL = "/api/news";
 const BASE_URL = "https://gnews.io/api/v4";
 const STORAGE_KEY_NAME = "GNEWS_API_KEY";
 let cachedApiKey = null;
@@ -47,7 +48,7 @@ async function getApiKey() {
     if (cachedApiKey) return cachedApiKey;
 
     try {
-        const response = await fetch("import.env", { cache: "no-store" });
+        const response = await fetch(".env", { cache: "no-store" });
         if (response.ok) {
             const envText = await response.text();
             const match = envText.match(/^\s*(?:GNEWS_API_KEY|API_KEY)\s*=\s*(.+)\s*$/m);
@@ -73,14 +74,78 @@ async function getApiKey() {
 // HELPERS
 // ========================================
 
-function buildCategoryUrl(category, apiKey, { country = "in", max = 10 } = {}) {
+function buildDirectGNewsUrl({ category = "general", q = "", country = "in", max = 10 } = {}, apiKey) {
     const countryParam = country ? `&country=${encodeURIComponent(country)}` : "";
+
+    if (q) {
+        return `${BASE_URL}/search?q=${encodeURIComponent(q)}&lang=en${countryParam}&max=${max}&apikey=${encodeURIComponent(apiKey)}`;
+    }
 
     if (category === "politics") {
         return `${BASE_URL}/search?q=politics&lang=en${countryParam}&max=${max}&apikey=${encodeURIComponent(apiKey)}`;
     }
 
     return `${BASE_URL}/top-headlines?category=${encodeURIComponent(category)}&lang=en${countryParam}&max=${max}&apikey=${encodeURIComponent(apiKey)}`;
+}
+
+async function parseErrorMessage(response, fallbackMessage) {
+    try {
+        const errBody = await response.json();
+        if (errBody && typeof errBody.error === "string" && errBody.error.trim()) {
+            return errBody.error.trim();
+        }
+        if (errBody && Array.isArray(errBody.errors) && errBody.errors.length > 0) {
+            return errBody.errors.join(" ");
+        }
+    } catch (_) {
+        // Ignore JSON parse failure on error body
+    }
+    return fallbackMessage;
+}
+
+async function fetchNewsJson({ category = "general", q = "", country = "in", max = 10 } = {}) {
+    const params = new URLSearchParams();
+    if (q) {
+        params.set("q", q);
+    } else {
+        params.set("category", category);
+    }
+    params.set("country", country);
+    params.set("max", String(max));
+
+    if (window.location.protocol !== "file:") {
+        try {
+            const proxyResponse = await fetch(`${API_PROXY_URL}?${params.toString()}`, {
+                cache: "no-store"
+            });
+
+            if (proxyResponse.ok) {
+                return await proxyResponse.json();
+            }
+
+            // 404/405 indicates a plain static server without Vercel /api serverless functions
+            if (proxyResponse.status !== 404 && proxyResponse.status !== 405) {
+                const details = await parseErrorMessage(proxyResponse, `HTTP ${proxyResponse.status}`);
+                throw new Error(details);
+            }
+        } catch (error) {
+            // Re-throw real API/server errors; fall back only when /api/news is unreachable
+            if (error && error.name !== "TypeError") {
+                throw error;
+            }
+        }
+    }
+
+    const apiKey = await getApiKey();
+    const directUrl = buildDirectGNewsUrl({ category, q, country, max }, apiKey);
+    const directResponse = await fetch(directUrl);
+
+    if (!directResponse.ok) {
+        const details = await parseErrorMessage(directResponse, `HTTP ${directResponse.status}`);
+        throw new Error(details);
+    }
+
+    return await directResponse.json();
 }
 
 function formatDate(dateString) {
@@ -417,33 +482,17 @@ function renderSymmetricalGrid(articles, container, category) {
 // LOAD PAGE NEWS (REAL GNEWS API)
 // ========================================
 
-async function fetchCategoryArticles(category, apiKey) {
-    const primaryUrl = buildCategoryUrl(category, apiKey, { country: "in", max: 10 });
-    const response = await fetch(primaryUrl);
-
-    if (!response.ok) {
-        let details = `HTTP ${response.status}`;
-        try {
-            const errBody = await response.json();
-            if (Array.isArray(errBody.errors) && errBody.errors.length > 0) {
-                details = errBody.errors.join(" ");
-            }
-        } catch (_) {
-            // Ignore JSON parse failure on error body
-        }
-        throw new Error(details);
-    }
-
-    const data = await response.json();
+async function fetchCategoryArticles(category) {
+    const data = await fetchNewsJson({ category, country: "in", max: 10 });
     let articles = prioritizeRealPhotos(Array.isArray(data.articles) ? data.articles : []);
 
     // If regional filter returned fewer than 6 stories, supplement with English global stories of the same category
     if (articles.length < 6) {
-        const globalUrl = buildCategoryUrl(category, apiKey, { country: "", max: 10 });
-        const globalRes = await fetch(globalUrl);
-        if (globalRes.ok) {
-            const globalData = await globalRes.json();
+        try {
+            const globalData = await fetchNewsJson({ category, country: "", max: 10 });
             articles = mergeUniqueArticles(articles, globalData.articles || []);
+        } catch (_) {
+            // Keep primary regional results if supplementary global fetch fails
         }
     }
 
@@ -482,8 +531,7 @@ async function loadCategoryPage(category = pageCategory) {
     }
 
     try {
-        const apiKey = await getApiKey();
-        const articles = await fetchCategoryArticles(category, apiKey);
+        const articles = await fetchCategoryArticles(category);
 
         if (articles.length === 0) {
             throw new Error("No articles returned for this category.");
@@ -508,26 +556,33 @@ async function loadCategoryPage(category = pageCategory) {
         }
 
         if (newsContainer) {
+            const showManualKeyForm = error.message.includes("Missing GNEWS_API_KEY");
             newsContainer.innerHTML = `
                 <div class="col-12">
                     <div class="alert alert-danger mb-0">
                         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
                             <span>
                                 <i class="bi bi-exclamation-triangle-fill me-2"></i>
-                                Unable to load live ${CATEGORY_LABELS[category] || ""} news (${error.message}).
+                                <span id="newsErrorMessage"></span>
                             </span>
                             <button type="button" class="btn btn-sm btn-outline-danger" id="retryNewsBtn">
                                 Retry
                             </button>
                         </div>
+                        ${showManualKeyForm ? `
                         <form class="d-flex flex-wrap gap-2 mt-3" id="manualKeyForm">
                             <input type="password" class="form-control form-control-sm" id="manualApiKeyInput"
                                 placeholder="Paste GNews API key to save locally in this browser" style="max-width: 340px;">
                             <button type="submit" class="btn btn-sm btn-danger">Save Key &amp; Load</button>
                         </form>
+                        ` : ""}
                     </div>
                 </div>
             `;
+            const errMsgEl = document.getElementById("newsErrorMessage");
+            if (errMsgEl) {
+                errMsgEl.textContent = `Unable to load live ${CATEGORY_LABELS[category] || ""} news (${error.message}).`;
+            }
             const retryBtn = document.getElementById("retryNewsBtn");
             if (retryBtn) {
                 retryBtn.addEventListener("click", () => loadCategoryPage(category));
@@ -604,22 +659,12 @@ async function searchNews(query) {
     }
 
     try {
-        const apiKey = await getApiKey();
         const searchQuery =
             pageCategory !== "general" && !trimmed.toLowerCase().includes(pageCategory)
                 ? `${trimmed} ${pageCategory}`
                 : trimmed;
 
-        const url =
-            `${BASE_URL}/search?q=${encodeURIComponent(searchQuery)}&lang=en&country=in&max=10&apikey=${encodeURIComponent(apiKey)}`;
-
-        const response = await fetch(url);
-
-        if (!response.ok) {
-            throw new Error(`Search failed (HTTP ${response.status}).`);
-        }
-
-        const data = await response.json();
+        const data = await fetchNewsJson({ q: searchQuery, country: "in", max: 10 });
         const articles = prioritizeRealPhotos(Array.isArray(data.articles) ? data.articles : []);
         renderSymmetricalGrid(articles, newsContainer, pageCategory);
     } catch (error) {
@@ -627,11 +672,13 @@ async function searchNews(query) {
 
         newsContainer.innerHTML = `
             <div class="col-12">
-                <div class="alert alert-danger mb-0">
-                    Unable to search live articles right now (${error.message}).
-                </div>
+                <div class="alert alert-danger mb-0" id="searchErrorAlert"></div>
             </div>
         `;
+        const searchErrEl = document.getElementById("searchErrorAlert");
+        if (searchErrEl) {
+            searchErrEl.textContent = `Unable to search live articles right now (${error.message}).`;
+        }
     }
 }
 
