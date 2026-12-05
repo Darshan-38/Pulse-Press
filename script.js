@@ -1,5 +1,5 @@
 // ========================================
-// ASHA NEWS - NEWS API CONFIGURATION
+// PULSE & PRESS - NEWS API CONFIGURATION
 // ========================================
 
 const BASE_URL = "https://gnews.io/api/v4";
@@ -18,8 +18,13 @@ const CATEGORY_LABELS = {
 };
 
 // Clean inline SVG fallback only if an individual publisher blocks hotlinking
-function createFallbackImageUri(label = "Asha News") {
-    const safeLabel = String(label).replace(/[<>&"']/g, "");
+function createFallbackImageUri(label = "Pulse & Press") {
+    const safeLabel = String(label)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
         <defs>
             <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -137,7 +142,7 @@ function updateBreakingTicker(articles) {
 }
 
 function attachArticleImage(imgEl, article, category) {
-    const categoryLabel = CATEGORY_LABELS[category] || "Asha News";
+    const categoryLabel = CATEGORY_LABELS[category] || "Pulse & Press";
     const fallbackUri = createFallbackImageUri(categoryLabel);
 
     imgEl.src = article.image || fallbackUri;
@@ -167,7 +172,7 @@ function createHeroCard(article, category) {
 
     const badge = document.createElement("span");
     badge.className = "badge bg-danger mb-2 align-self-start";
-    const categoryLabel = CATEGORY_LABELS[category] || "Asha News";
+    const categoryLabel = CATEGORY_LABELS[category] || "Pulse & Press";
     badge.textContent = category === "general" ? "Featured Story" : `Featured ${categoryLabel}`;
 
     const title = document.createElement("h4");
@@ -226,7 +231,7 @@ function createHorizontalCard(article, category, { compact = false } = {}) {
 
     const badge = document.createElement("span");
     badge.className = "badge bg-danger mb-2 align-self-start";
-    badge.textContent = article.source?.name || CATEGORY_LABELS[category] || "Asha News";
+    badge.textContent = article.source?.name || CATEGORY_LABELS[category] || "Pulse & Press";
 
     const title = document.createElement("h5");
     title.className = "card-title fs-6 fw-bold mb-2 line-clamp-2";
@@ -276,7 +281,7 @@ function createVerticalCard(article, category) {
 
     const badge = document.createElement("span");
     badge.className = "badge bg-danger mb-2 align-self-start";
-    badge.textContent = article.source?.name || CATEGORY_LABELS[category] || "Asha News";
+    badge.textContent = article.source?.name || CATEGORY_LABELS[category] || "Pulse & Press";
 
     const title = document.createElement("h5");
     title.className = "card-title fs-5 fw-bold mb-2 line-clamp-2";

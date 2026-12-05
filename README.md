@@ -1,2 +1,2 @@
-# Asha_News
+# Pulse & Press
 News website with category-wise news
