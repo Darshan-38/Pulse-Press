@@ -47,7 +47,7 @@ async function getApiKey() {
     if (cachedApiKey) return cachedApiKey;
 
     try {
-        const response = await fetch(".env", { cache: "no-store" });
+        const response = await fetch("import.env", { cache: "no-store" });
         if (response.ok) {
             const envText = await response.text();
             const match = envText.match(/^\s*(?:GNEWS_API_KEY|API_KEY)\s*=\s*(.+)\s*$/m);
